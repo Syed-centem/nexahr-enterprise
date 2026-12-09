@@ -10,13 +10,15 @@ services:
       - key: MYSQLHOST
         sync: false
       - key: MYSQLPORT
-        value: "3306"
+        sync: false
       - key: MYSQLDATABASE
         value: nexahr_enterprise
       - key: MYSQLUSER
         sync: false
       - key: MYSQLPASSWORD
         sync: false
+      - key: DB_SSL_MODE
+        value: VERIFY_IDENTITY
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
