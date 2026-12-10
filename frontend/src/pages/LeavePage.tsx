@@ -1,21 +1,23 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Check, X } from 'lucide-react';
 import { extractApiError } from '../api/axiosClient';
 import { leaveApi } from '../api/leaveApi';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { LeaveApplyDrawer } from '../components/leave/LeaveApplyDrawer';
 import { useAuth } from '../context/AuthContext';
-import { LeaveBalanceDto, LeaveRequestDto, LeaveTypeDto } from '../types/hrms';
+import { useToast } from '../context/ToastContext';
+import { LeaveBalanceDto, LeaveRequestDto, LeaveStatus, LeaveTypeDto } from '../types/hrms';
 import { formatDate } from '../utils/formatters';
 
 export const LeavePage: React.FC = () => {
   const { user, hasPermission } = useAuth();
+  const toast = useToast();
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeDto[]>([]);
   const [balances, setBalances] = useState<LeaveBalanceDto[]>([]);
   const [myRequests, setMyRequests] = useState<LeaveRequestDto[]>([]);
   const [teamRequests, setTeamRequests] = useState<LeaveRequestDto[]>([]);
+  const [statusFilter, setStatusFilter] = useState<LeaveStatus | 'ALL'>('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
     const [types, bals, myReqs] = await Promise.all([
@@ -43,30 +45,33 @@ export const LeavePage: React.FC = () => {
     loadData();
   }, [loadData, user?.employeeId]);
 
+  const filteredMyRequests = useMemo(
+    () => (statusFilter === 'ALL' ? myRequests : myRequests.filter((r) => r.status === statusFilter)),
+    [myRequests, statusFilter]
+  );
+
   const handleReview = async (id: number, approved: boolean) => {
-    setFeedback(null);
     try {
       await leaveApi.review(id, approved);
-      setFeedback({
-        type: 'ok',
-        text: approved
-          ? 'Leave approved atomically: balance updated & ON_LEAVE attendance rows inserted.'
-          : 'Leave request rejected.',
-      });
+      toast.success(
+        approved ? 'Leave approved atomically' : 'Leave rejected',
+        approved
+          ? 'Leave balance updated and ON_LEAVE attendance records inserted.'
+          : 'The employee has been notified of the decision.'
+      );
       await loadData();
     } catch (err) {
-      setFeedback({ type: 'err', text: extractApiError(err) });
+      toast.error('Review failed', extractApiError(err));
     }
   };
 
   const handleCancel = async (id: number) => {
-    setFeedback(null);
     try {
       await leaveApi.cancel(id);
-      setFeedback({ type: 'ok', text: 'Leave request cancelled.' });
+      toast.info('Leave cancelled', 'Your pending leave request was withdrawn.');
       await loadData();
     } catch (err) {
-      setFeedback({ type: 'err', text: extractApiError(err) });
+      toast.error('Cancel failed', extractApiError(err));
     }
   };
 
@@ -74,31 +79,23 @@ export const LeavePage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">Leave Entitlements & Requests</h2>
-          <p className="text-xs text-slate-500">Balances sync atomically with approved leave & attendance calendars</p>
+          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">
+            Leave Entitlements & Requests
+          </h2>
+          <p className="text-xs text-slate-500">
+            Balances sync atomically with approved leave & attendance calendars
+          </p>
         </div>
         {hasPermission('LEAVE_APPLY') && (
           <button
             onClick={() => setDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
           >
             <CalendarPlus className="h-4 w-4" />
             Apply for Leave
           </button>
         )}
       </div>
-
-      {feedback && (
-        <div
-          className={`rounded-xl border px-4 py-2.5 text-xs font-medium ${
-            feedback.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
-              : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
 
       {/* Balance Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -107,33 +104,42 @@ export const LeavePage: React.FC = () => {
           return (
             <div
               key={b.balanceId}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+              className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card dark:border-slate-800 dark:bg-slate-900/90"
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-slate-900 dark:text-white">{b.leaveName}</span>
+                <span className="font-display text-sm font-bold text-slate-900 dark:text-white">{b.leaveName}</span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                     b.isPaid
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/15 dark:bg-emerald-950/70 dark:text-emerald-300'
                       : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                   }`}
                 >
-                  {b.isPaid ? 'Paid' : 'Unpaid'}
+                  {b.isPaid ? 'Paid Quota' : 'Unpaid'}
                 </span>
               </div>
 
               <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-2xl font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
+                <span className="font-display text-3xl font-bold tabular-nums text-indigo-600 dark:text-indigo-400">
                   {b.isPaid ? b.remainingDays : b.usedDays}
                 </span>
                 <span className="text-xs text-slate-500">
-                  {b.isPaid ? `of ${b.allocatedDays} days remaining` : 'days utilized this year'}
+                  {b.isPaid ? `of ${b.allocatedDays} days left` : 'days utilized'}
                 </span>
               </div>
 
               {b.isPaid && (
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div className="h-full rounded-full bg-indigo-600" style={{ width: `${100 - pct}%` }} />
+                <div className="mt-3.5 space-y-1">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-violet-500 transition-all duration-300"
+                      style={{ width: `${100 - pct}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[10px] tabular-nums text-slate-400">
+                    <span>Used: {b.usedDays}d</span>
+                    <span>Allocated: {b.allocatedDays}d</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -143,9 +149,9 @@ export const LeavePage: React.FC = () => {
 
       {/* Manager 1-Click Approval Queue */}
       {hasPermission('LEAVE_REVIEW_TEAM') && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
               Direct Team Leave Approval Queue
             </h3>
             <p className="text-xs text-slate-500">
@@ -154,7 +160,7 @@ export const LeavePage: React.FC = () => {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+              <thead className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
                 <tr>
                   <th className="px-4 py-3">Employee</th>
                   <th className="px-4 py-3">Leave Type</th>
@@ -167,9 +173,9 @@ export const LeavePage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {teamRequests.map((lr) => (
-                  <tr key={lr.leaveRequestId}>
+                  <tr key={lr.leaveRequestId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
-                      {lr.employeeName} <span className="text-slate-400">({lr.employeeCode})</span>
+                      {lr.employeeName} <span className="font-mono text-slate-400">({lr.employeeCode})</span>
                     </td>
                     <td className="px-4 py-3">{lr.leaveName}</td>
                     <td className="px-4 py-3 tabular-nums">
@@ -185,13 +191,13 @@ export const LeavePage: React.FC = () => {
                         <div className="inline-flex gap-1.5">
                           <button
                             onClick={() => handleReview(lr.leaveRequestId, true)}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
                             <Check className="h-3 w-3" /> Approve
                           </button>
                           <button
                             onClick={() => handleReview(lr.leaveRequestId, false)}
-                            className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
                           >
                             <X className="h-3 w-3" /> Reject
                           </button>
@@ -217,14 +223,29 @@ export const LeavePage: React.FC = () => {
         </div>
       )}
 
-      {/* My Leave Requests */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">My Leave History</h3>
+      {/* My Leave Requests with Filter Tabs */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+          <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">My Leave History</h3>
+          <div className="flex gap-1 rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+            {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map((st) => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                  statusFilter === st
+                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-500'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+            <thead className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
               <tr>
                 <th className="px-4 py-3">Type</th>
                 <th className="px-4 py-3">Dates</th>
@@ -235,13 +256,13 @@ export const LeavePage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {myRequests.map((lr) => (
+              {filteredMyRequests.map((lr) => (
                 <tr key={lr.leaveRequestId}>
                   <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{lr.leaveName}</td>
                   <td className="px-4 py-3 tabular-nums">
                     {formatDate(lr.startDate)} – {formatDate(lr.endDate)}
                   </td>
-                  <td className="px-4 py-3 tabular-nums">{lr.totalDays}d</td>
+                  <td className="px-4 py-3 tabular-nums font-semibold">{lr.totalDays}d</td>
                   <td className="px-4 py-3 max-w-md">{lr.reason}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={lr.status} />
@@ -250,7 +271,7 @@ export const LeavePage: React.FC = () => {
                     {lr.status === 'PENDING' ? (
                       <button
                         onClick={() => handleCancel(lr.leaveRequestId)}
-                        className="rounded border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
                       >
                         Cancel
                       </button>
@@ -262,10 +283,10 @@ export const LeavePage: React.FC = () => {
                   </td>
                 </tr>
               ))}
-              {myRequests.length === 0 && (
+              {filteredMyRequests.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
-                    No leave requests submitted yet.
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                    No leave requests found in this category.
                   </td>
                 </tr>
               )}
@@ -279,7 +300,10 @@ export const LeavePage: React.FC = () => {
         onClose={() => setDrawerOpen(false)}
         leaveTypes={leaveTypes}
         balances={balances}
-        onSubmitted={loadData}
+        onSubmitted={() => {
+          toast.success('Leave request submitted', 'Sent to your direct manager for approval.');
+          loadData();
+        }}
       />
     </div>
   );

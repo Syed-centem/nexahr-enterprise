@@ -6,11 +6,13 @@ import { AttendanceHeatmap } from '../components/attendance/AttendanceHeatmap';
 import { ShiftClockWidget } from '../components/attendance/ShiftClockWidget';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { AttendanceRecordDto, TimesheetDto } from '../types/hrms';
 import { formatDate, formatMinutesToHours, formatTime } from '../utils/formatters';
 
 export const AttendancePage: React.FC = () => {
   const { user, hasPermission } = useAuth();
+  const toast = useToast();
   const [myRecords, setMyRecords] = useState<AttendanceRecordDto[]>([]);
   const [myTimesheets, setMyTimesheets] = useState<TimesheetDto[]>([]);
   const [teamTimesheets, setTeamTimesheets] = useState<TimesheetDto[]>([]);
@@ -19,7 +21,6 @@ export const AttendancePage: React.FC = () => {
   const [hoursWorked, setHoursWorked] = useState('8.0');
   const [taskDescription, setTaskDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const now = new Date();
   const [calYear, setCalYear] = useState(now.getFullYear());
@@ -52,7 +53,6 @@ export const AttendancePage: React.FC = () => {
   const handleSubmitTimesheet = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    setFeedback(null);
     try {
       await attendanceApi.submitTimesheet({
         workDate,
@@ -60,43 +60,41 @@ export const AttendancePage: React.FC = () => {
         taskDescription,
       });
       setTaskDescription('');
+      toast.success('Timesheet logged', `${hoursWorked} hours submitted for ${formatDate(workDate)}`);
       await loadData();
     } catch (err) {
-      setFeedback(extractApiError(err));
+      toast.error('Submission failed', extractApiError(err));
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleReviewTimesheet = async (id: number, approved: boolean) => {
-    setFeedback(null);
     try {
       await attendanceApi.reviewTimesheet(id, approved);
+      toast.success(
+        approved ? 'Timesheet approved' : 'Timesheet rejected',
+        'Direct report timesheet status updated.'
+      );
       await loadData();
     } catch (err) {
-      setFeedback(extractApiError(err));
+      toast.error('Review failed', extractApiError(err));
     }
   };
 
   return (
     <div className="space-y-6">
-      {feedback && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300">
-          {feedback}
-        </div>
-      )}
-
       {/* Shift Clock + Calendar Heatmap */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-4">
           <ShiftClockWidget onUpdated={loadData} />
-          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900">
-            <span className="font-medium text-slate-600 dark:text-slate-300">Calendar Month:</span>
+          <div className="flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Calendar Period:</span>
             <div className="flex items-center gap-2">
               <select
                 value={calMonth}
                 onChange={(e) => setCalMonth(Number(e.target.value))}
-                className="rounded border border-slate-300 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-800"
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium dark:border-slate-700 dark:bg-slate-800"
               >
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                   <option key={m} value={m}>
@@ -108,7 +106,7 @@ export const AttendancePage: React.FC = () => {
                 type="number"
                 value={calYear}
                 onChange={(e) => setCalYear(Number(e.target.value))}
-                className="w-20 rounded border border-slate-300 bg-white px-2 py-1 tabular-nums dark:border-slate-700 dark:bg-slate-800"
+                className="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium tabular-nums dark:border-slate-700 dark:bg-slate-800"
               />
             </div>
           </div>
@@ -123,11 +121,13 @@ export const AttendancePage: React.FC = () => {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <form
           onSubmit={handleSubmitTimesheet}
-          className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card dark:border-slate-800 dark:bg-slate-900/90"
         >
           <div className="flex items-center gap-2">
-            <Clock4 className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Log Daily Timesheet</h3>
+            <div className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+              <Clock4 className="h-4 w-4" />
+            </div>
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">Log Daily Timesheet</h3>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">Work Date</label>
@@ -136,7 +136,7 @@ export const AttendancePage: React.FC = () => {
               required
               value={workDate}
               onChange={(e) => setWorkDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
             />
           </div>
           <div>
@@ -149,7 +149,7 @@ export const AttendancePage: React.FC = () => {
               required
               value={hoursWorked}
               onChange={(e) => setHoursWorked(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs tabular-nums focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
             />
           </div>
           <div>
@@ -160,22 +160,25 @@ export const AttendancePage: React.FC = () => {
               value={taskDescription}
               onChange={(e) => setTaskDescription(e.target.value)}
               placeholder="Describe sprint deliverables or engineering tasks..."
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
             />
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" />
             {submitting ? 'Submitting...' : 'Submit Timesheet'}
           </button>
         </form>
 
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
-          <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">My Timesheets & Attendance Log</h3>
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card lg:col-span-2 dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">My Timesheets</h3>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {myTimesheets.length} entries
+            </span>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {myTimesheets.map((ts) => (
@@ -183,7 +186,7 @@ export const AttendancePage: React.FC = () => {
                 <div>
                   <div className="font-medium text-slate-900 dark:text-white">{ts.taskDescription}</div>
                   <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                    {formatDate(ts.workDate)} • {ts.hoursWorked} hrs
+                    {formatDate(ts.workDate)} • <strong>{ts.hoursWorked} hrs</strong>
                     {ts.reviewedByName && ` • Reviewed by ${ts.reviewedByName}`}
                   </div>
                 </div>
@@ -191,7 +194,7 @@ export const AttendancePage: React.FC = () => {
               </div>
             ))}
             {myTimesheets.length === 0 && (
-              <div className="p-6 text-center text-xs text-slate-500">No timesheets submitted yet.</div>
+              <div className="p-8 text-center text-xs text-slate-500">No timesheets submitted yet.</div>
             )}
           </div>
         </div>
@@ -199,16 +202,16 @@ export const AttendancePage: React.FC = () => {
 
       {/* Manager Team Timesheet Approval Queue */}
       {hasPermission('LEAVE_REVIEW_TEAM') && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+        <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+            <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
               Direct Team Timesheet Approvals
             </h3>
             <p className="text-xs text-slate-500">Enforced by direct-manager authorization</p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+              <thead className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
                 <tr>
                   <th className="px-4 py-3">Employee</th>
                   <th className="px-4 py-3">Work Date</th>
@@ -220,13 +223,13 @@ export const AttendancePage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {teamTimesheets.map((ts) => (
-                  <tr key={ts.timesheetId}>
+                  <tr key={ts.timesheetId} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
-                      {ts.employeeName} <span className="text-slate-400">({ts.employeeCode})</span>
+                      {ts.employeeName} <span className="font-mono text-slate-400">({ts.employeeCode})</span>
                     </td>
                     <td className="px-4 py-3 tabular-nums">{formatDate(ts.workDate)}</td>
                     <td className="px-4 py-3 max-w-md">{ts.taskDescription}</td>
-                    <td className="px-4 py-3 tabular-nums font-medium">{ts.hoursWorked}h</td>
+                    <td className="px-4 py-3 tabular-nums font-semibold">{ts.hoursWorked}h</td>
                     <td className="px-4 py-3">
                       <StatusBadge status={ts.status} />
                     </td>
@@ -235,13 +238,13 @@ export const AttendancePage: React.FC = () => {
                         <div className="inline-flex gap-1.5">
                           <button
                             onClick={() => handleReviewTimesheet(ts.timesheetId, true)}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
                             <Check className="h-3 w-3" /> Approve
                           </button>
                           <button
                             onClick={() => handleReviewTimesheet(ts.timesheetId, false)}
-                            className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
                           >
                             <X className="h-3 w-3" /> Reject
                           </button>
@@ -258,30 +261,32 @@ export const AttendancePage: React.FC = () => {
         </div>
       )}
 
-      {/* Recent Raw Attendance Records */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">My Detailed Punch History</h3>
+      {/* Punch Log */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-card dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="border-b border-slate-200/80 px-5 py-3.5 dark:border-slate-800">
+          <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">Detailed Punch History</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+            <thead className="border-b border-slate-200 bg-slate-50/90 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
               <tr>
-                <th className="px-4 py-2.5">Date</th>
-                <th className="px-4 py-2.5">Check In</th>
-                <th className="px-4 py-2.5">Check Out</th>
-                <th className="px-4 py-2.5">Overtime</th>
-                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">Check In</th>
+                <th className="px-4 py-3">Check Out</th>
+                <th className="px-4 py-3">Overtime</th>
+                <th className="px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {myRecords.map((r) => (
                 <tr key={r.attendanceId}>
-                  <td className="px-4 py-2.5 font-medium tabular-nums">{formatDate(r.attendanceDate)}</td>
-                  <td className="px-4 py-2.5 tabular-nums">{formatTime(r.checkIn)}</td>
-                  <td className="px-4 py-2.5 tabular-nums">{formatTime(r.checkOut)}</td>
-                  <td className="px-4 py-2.5 tabular-nums">{formatMinutesToHours(r.overtimeMinutes)}</td>
-                  <td className="px-4 py-2.5"><StatusBadge status={r.status} /></td>
+                  <td className="px-4 py-3 font-medium tabular-nums">{formatDate(r.attendanceDate)}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatTime(r.checkIn)}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatTime(r.checkOut)}</td>
+                  <td className="px-4 py-3 tabular-nums">{formatMinutesToHours(r.overtimeMinutes)}</td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={r.status} />
+                  </td>
                 </tr>
               ))}
             </tbody>
